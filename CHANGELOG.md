@@ -8,10 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-25
+
 ### Added
 
 - Agent Naming Service (ANS) management and verification suite (`steamer ans`): `list`, `get`, `register`, `advance`, `check`, `certs` (with optional atomic `identity.pem` export), `enable-dnssec`, `rotate-identity`, `revoke`, `search`, plus credential-free public verification commands `verify-host`, `verify-artifact`, and `verify-manifest` `[steamer-1la]`.
 - Header-authenticated and public unauthenticated `GET` request support in `porkbun.Client`, plus full `/ans/*` client methods (`internal/porkbun/ans.go`) `[steamer-1la]`.
+
+### Changed
+
+- Updated `docs/api_reference.md` to Porkbun API v3.149 (173 OpenAPI paths including DNS, DNSSEC, SSL, Agent Naming, Web Hosting, Domain Management, and Email) `[steamer-9fg]`.
+- Rewrote `README.md` to lead with capabilities and command examples before implementation details.
 
 ## [0.4.0] - 2026-12-25
 
@@ -92,7 +99,8 @@ _Initial release._
 
 - Aligned `go.mod` module path to `github.com/ghchinoy/steamer` for `go install` compatibility and resolved initial `golangci-lint` issues `[steamer-m6f]`, `[steamer-rcu]`, `[steamer-7ft]`, `[steamer-eew]`, `[steamer-zod]`.
 
-[Unreleased]: https://github.com/ghchinoy/steamer/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/ghchinoy/steamer/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/ghchinoy/steamer/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/ghchinoy/steamer/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/ghchinoy/steamer/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/ghchinoy/steamer/compare/v0.1.0...v0.2.0
