@@ -45,9 +45,10 @@ const (
 )
 
 type cliApp struct {
-	v         *viper.Viper
-	cfgFile   string
-	newClient func() (*porkbun.Client, error)
+	v          *viper.Viper
+	cfgFile    string
+	dotenvPath string
+	newClient  func() (*porkbun.Client, error)
 }
 
 // ExecuteContext runs the root CLI command with the given context.
@@ -58,7 +59,8 @@ func ExecuteContext(ctx context.Context) error {
 // NewRootCmd constructs a fresh steamer root command with all subcommands attached.
 func NewRootCmd() *cobra.Command {
 	app := &cliApp{
-		v: viper.New(),
+		v:          viper.New(),
+		dotenvPath: ".env",
 	}
 	app.newClient = app.defaultClient
 
@@ -121,14 +123,40 @@ func (a *cliApp) initConfig(cmd *cobra.Command) error {
 	a.applyFallbackEnv()
 
 	// Only fall back to CWD .env if credentials are not already provided via
-	// config file or shell environment variables.
+	// config file or shell environment variables. Read and allowlist only
+	// Porkbun credential keys without mutating the process environment.
 	if a.resolveAPIKey() == "" || a.resolveSecretKey() == "" {
-		if err := godotenv.Load(); err == nil {
-			a.applyFallbackEnv()
-		}
+		a.loadAllowlistedDotEnv()
 	}
 
 	return nil
+}
+
+func (a *cliApp) loadAllowlistedDotEnv() {
+	path := a.dotenvPath
+	if path == "" {
+		path = ".env"
+	}
+	envMap, err := godotenv.Read(path)
+	if err != nil {
+		return
+	}
+	if a.resolveAPIKey() == "" {
+		for _, k := range []string{"PORKBUN_APIKEY", "API_KEY"} {
+			if val := envMap[k]; val != "" {
+				a.v.Set("apikey", val)
+				break
+			}
+		}
+	}
+	if a.resolveSecretKey() == "" {
+		for _, k := range []string{"PORKBUN_SECRETAPIKEY", "API_SECRET"} {
+			if val := envMap[k]; val != "" {
+				a.v.Set("secretapikey", val)
+				break
+			}
+		}
+	}
 }
 
 func (a *cliApp) loadConfigFile() error {
@@ -184,9 +212,10 @@ func warnIfConfigPermsTooOpen(cmd *cobra.Command, path string) {
 		return
 	}
 	if info.Mode().Perm()&0o077 != 0 {
+		safePath := theme.Sanitize(path)
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%s\n", theme.Warn.Render(fmt.Sprintf(
 			"Warning: config file %q has permissions %04o; consider running: chmod 600 %s",
-			path, info.Mode().Perm(), path,
+			safePath, info.Mode().Perm(), safePath,
 		)))
 	}
 }

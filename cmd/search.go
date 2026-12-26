@@ -17,6 +17,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
@@ -67,16 +68,22 @@ func newSearchCmd(app *cliApp) *cobra.Command {
 			results := make([]searchResult, 0, len(domainsToCheck))
 			out := cmd.OutOrStdout()
 
+			var lastStart time.Time
 			for i, domain := range domainsToCheck {
 				if i > 0 && searchRateLimitWait > 0 {
-					if !outputJSON {
-						_, _ = fmt.Fprintf(out, "%s Waiting %s for Porkbun rate limits...\n", theme.Warn.Render("⏳"), searchRateLimitWait)
-					}
-					if err := waitWithContext(cmd.Context(), searchRateLimitWait); err != nil {
-						return err
+					remaining := searchRateLimitWait - time.Since(lastStart)
+					if remaining > 0 {
+						if !outputJSON {
+							_, _ = fmt.Fprintf(out, "%s Waiting %s for Porkbun rate limits...\n",
+								theme.Warn.Render("⏳"), remaining.Round(100*time.Millisecond))
+						}
+						if err := waitWithContext(cmd.Context(), remaining); err != nil {
+							return err
+						}
 					}
 				}
 
+				lastStart = time.Now()
 				ctx, cancel := context.WithTimeout(cmd.Context(), defaultRequestTimeout)
 				res, checkErr := client.CheckDomain(ctx, domain)
 				cancel()
@@ -85,34 +92,16 @@ func newSearchCmd(app *cliApp) *cobra.Command {
 				if checkErr != nil {
 					item.Error = checkErr.Error()
 				}
-				results = append(results, item)
+
+				if outputJSON {
+					results = append(results, item)
+					continue
+				}
+				renderSearchResult(out, item)
 			}
 
 			if outputJSON {
 				return printJSON(out, results)
-			}
-
-			for _, r := range results {
-				_, _ = fmt.Fprintf(out, "%s %s\n", theme.Accent.Render("Domain:"), r.Domain)
-				if r.Error != "" {
-					_, _ = fmt.Fprintf(out, "%s %s\n\n", theme.Fail.Render("Error:"), r.Error)
-					continue
-				}
-
-				if r.Response == nil || r.Response.Response.Avail != "yes" {
-					_, _ = fmt.Fprintf(out, "%s %s\n\n", theme.Fail.Render("Status:"), "Unavailable (Already registered)")
-					continue
-				}
-
-				_, _ = fmt.Fprintf(out, "%s %s\n", theme.Pass.Render("Status:"), "Available")
-				if r.Response.Response.Price != "" {
-					_, _ = fmt.Fprintf(out, "%s %s\n", theme.Accent.Render("Price:"), "$"+r.Response.Response.Price)
-				}
-				isPremium := "No"
-				if r.Response.Response.Premium == "yes" {
-					isPremium = "Yes"
-				}
-				_, _ = fmt.Fprintf(out, "%s %s\n\n", theme.Accent.Render("Premium:"), isPremium)
 			}
 			return nil
 		},
@@ -123,13 +112,44 @@ func newSearchCmd(app *cliApp) *cobra.Command {
 	return cmd
 }
 
+func renderSearchResult(out io.Writer, r searchResult) {
+	_, _ = fmt.Fprintf(out, "%s %s\n", theme.Accent.Render("Domain:"), theme.Sanitize(r.Domain))
+	if r.Error != "" {
+		_, _ = fmt.Fprintf(out, "%s %s\n\n", theme.Fail.Render("Error:"), theme.Sanitize(r.Error))
+		return
+	}
+
+	if r.Response == nil || r.Response.Response.Avail != "yes" {
+		_, _ = fmt.Fprintf(out, "%s %s\n\n", theme.Fail.Render("Status:"), "Unavailable (Already registered)")
+		return
+	}
+
+	_, _ = fmt.Fprintf(out, "%s %s\n", theme.Pass.Render("Status:"), "Available")
+	if r.Response.Response.Price != "" {
+		_, _ = fmt.Fprintf(out, "%s %s\n", theme.Accent.Render("Price:"), "$"+theme.Sanitize(r.Response.Response.Price))
+	}
+	isPremium := "No"
+	if r.Response.Response.Premium == "yes" {
+		isPremium = "Yes"
+	}
+	_, _ = fmt.Fprintf(out, "%s %s\n\n", theme.Accent.Render("Premium:"), isPremium)
+}
+
 func expandSearchDomains(query string, tlds []string) []string {
 	if strings.Contains(query, ".") {
 		return []string{query}
 	}
+	seen := make(map[string]struct{}, len(tlds))
 	domains := make([]string, 0, len(tlds))
 	for _, tld := range tlds {
-		cleanTLD := strings.TrimPrefix(tld, ".")
+		cleanTLD := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(tld), "."))
+		if cleanTLD == "" {
+			continue
+		}
+		if _, dup := seen[cleanTLD]; dup {
+			continue
+		}
+		seen[cleanTLD] = struct{}{}
 		domains = append(domains, fmt.Sprintf("%s.%s", query, cleanTLD))
 	}
 	return domains

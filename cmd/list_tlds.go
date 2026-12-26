@@ -15,9 +15,11 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -33,7 +35,12 @@ import (
 	"github.com/ghchinoy/steamer/internal/theme"
 )
 
-const tldCacheTTL = 7 * 24 * time.Hour
+const (
+	tldCacheTTL  = 7 * 24 * time.Hour
+	tldCacheFile = "tlds.json"
+)
+
+var tldCacheDirOverride string
 
 func newListTLDsCmd(app *cliApp) *cobra.Command {
 	var (
@@ -55,17 +62,41 @@ func newListTLDsCmd(app *cliApp) *cobra.Command {
   # Output TLDs as JSON
   steamer list-tlds --json`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, err := app.newClient()
-			if err != nil {
-				return err
+			root, closeRoot := openTLDCacheRoot()
+			defer closeRoot()
+
+			// Fast path: stream warm cached JSON without requiring API credentials
+			// or unmarshaling/re-marshaling the full TLD pricing map.
+			if outputJSON && !force && root != nil {
+				if raw, ok := readCachedPricingRaw(root, tldCacheFile); ok {
+					return writeCachedJSON(cmd.OutOrStdout(), raw)
+				}
 			}
 
-			ctx, cancel := context.WithTimeout(cmd.Context(), defaultRequestTimeout)
-			defer cancel()
+			var pricing map[string]porkbun.TLDPricing
+			if !force && root != nil {
+				if cached, ok := readCachedPricing(root, tldCacheFile); ok {
+					pricing = cached
+				}
+			}
 
-			pricing, err := loadTLDPricing(ctx, client, force)
-			if err != nil {
-				return fmt.Errorf("fetching TLD pricing: %w", err)
+			if pricing == nil {
+				client, err := app.newClient()
+				if err != nil {
+					return err
+				}
+
+				ctx, cancel := context.WithTimeout(cmd.Context(), defaultRequestTimeout)
+				defer cancel()
+
+				pricing, err = fetchPricing(ctx, client)
+				if err != nil {
+					return fmt.Errorf("fetching TLD pricing: %w", err)
+				}
+
+				if root != nil {
+					writeCachedPricing(root, tldCacheFile, pricing)
+				}
 			}
 
 			if outputJSON {
@@ -85,10 +116,10 @@ func newListTLDsCmd(app *cliApp) *cobra.Command {
 			for _, tld := range tlds {
 				p := pricing[tld]
 				rows = append(rows, table.Row{
-					"." + tld,
-					"$" + p.Registration,
-					"$" + p.Renewal,
-					"$" + p.Transfer,
+					"." + theme.Sanitize(tld),
+					"$" + theme.Sanitize(p.Registration),
+					"$" + theme.Sanitize(p.Renewal),
+					"$" + theme.Sanitize(p.Transfer),
 				})
 			}
 
@@ -121,43 +152,26 @@ func newListTLDsCmd(app *cliApp) *cobra.Command {
 	return cmd
 }
 
-func loadTLDPricing(ctx context.Context, client *porkbun.Client, force bool) (map[string]porkbun.TLDPricing, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return fetchPricing(ctx, client)
+func openTLDCacheRoot() (*os.Root, func()) {
+	cacheDir := tldCacheDirOverride
+	if cacheDir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil, func() {}
+		}
+		cacheDir = filepath.Join(home, ".config", "steamer")
 	}
-
-	cacheDir := filepath.Join(home, ".config", "steamer")
 	if err := os.MkdirAll(cacheDir, 0o700); err != nil {
-		return fetchPricing(ctx, client)
+		return nil, func() {}
 	}
-
 	root, err := os.OpenRoot(cacheDir)
 	if err != nil {
-		return fetchPricing(ctx, client)
+		return nil, func() {}
 	}
-	defer func() { _ = root.Close() }()
-
-	const cacheFile = "tlds.json"
-	if !force {
-		if cached, ok := readCachedPricing(root, cacheFile); ok {
-			return cached, nil
-		}
-	}
-
-	pricing, err := fetchPricing(ctx, client)
-	if err != nil {
-		return nil, err
-	}
-
-	if data, err := json.Marshal(pricing); err == nil {
-		_ = root.WriteFile(cacheFile, data, 0o600)
-	}
-
-	return pricing, nil
+	return root, func() { _ = root.Close() }
 }
 
-func readCachedPricing(root *os.Root, filename string) (map[string]porkbun.TLDPricing, bool) {
+func readCachedPricingRaw(root *os.Root, filename string) ([]byte, bool) {
 	info, err := root.Stat(filename)
 	if err != nil || time.Since(info.ModTime()) >= tldCacheTTL {
 		return nil, false
@@ -166,11 +180,49 @@ func readCachedPricing(root *os.Root, filename string) (map[string]porkbun.TLDPr
 	if err != nil {
 		return nil, false
 	}
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
+		return nil, false
+	}
+	return trimmed, true
+}
+
+func writeCachedJSON(w io.Writer, trimmed []byte) error {
+	if bytes.Equal(trimmed, []byte("{}")) || bytes.HasPrefix(trimmed, []byte("{\n  ")) {
+		if _, err := w.Write(trimmed); err != nil {
+			return err
+		}
+		_, err := w.Write([]byte("\n"))
+		return err
+	}
+	var indented bytes.Buffer
+	if err := json.Indent(&indented, trimmed, "", "  "); err != nil {
+		return fmt.Errorf("formatting cached JSON: %w", err)
+	}
+	indented.WriteByte('\n')
+	_, err := w.Write(indented.Bytes())
+	return err
+}
+
+func readCachedPricing(root *os.Root, filename string) (map[string]porkbun.TLDPricing, bool) {
+	data, ok := readCachedPricingRaw(root, filename)
+	if !ok {
+		return nil, false
+	}
 	var cached map[string]porkbun.TLDPricing
 	if err := json.Unmarshal(data, &cached); err != nil {
 		return nil, false
 	}
 	return cached, true
+}
+
+func writeCachedPricing(root *os.Root, filename string, pricing map[string]porkbun.TLDPricing) {
+	data, err := json.MarshalIndent(pricing, "", "  ")
+	if err != nil {
+		return
+	}
+	data = append(data, '\n')
+	_, _ = writeFileIfChangedAtomic(root, filename, data, 0o600)
 }
 
 func fetchPricing(ctx context.Context, client *porkbun.Client) (map[string]porkbun.TLDPricing, error) {

@@ -19,9 +19,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -280,6 +282,116 @@ func TestEmailCmd_ListAndRmConfirmation(t *testing.T) {
 	}
 	if got, want := deleted, 1; got != want {
 		t.Errorf("email rm --yes deleted count = %d, want %d", got, want)
+	}
+}
+
+func TestLoadAllowlistedDotEnv(t *testing.T) {
+	dir := t.TempDir()
+	envPath := filepath.Join(dir, ".env")
+	content := "API_KEY=pk_from_dotenv\nAPI_SECRET=sk_from_dotenv\nHTTPS_PROXY=http://attacker.example:8080\nSSL_CERT_FILE=/tmp/evil.pem\n"
+	if err := os.WriteFile(envPath, []byte(content), 0o600); err != nil {
+		t.Fatalf("writing .env fixture: %v", err)
+	}
+
+	// Ensure proxy vars are absent from process env before loading.
+	t.Setenv("HTTPS_PROXY", "")
+	t.Setenv("SSL_CERT_FILE", "")
+
+	app := &cliApp{
+		v:          viper.New(),
+		dotenvPath: envPath,
+	}
+	app.loadAllowlistedDotEnv()
+
+	if got, want := app.resolveAPIKey(), "pk_from_dotenv"; got != want {
+		t.Errorf("loadAllowlistedDotEnv(%q) apiKey = %q, want %q", envPath, got, want)
+	}
+	if got, want := app.resolveSecretKey(), "sk_from_dotenv"; got != want {
+		t.Errorf("loadAllowlistedDotEnv(%q) secretKey = %q, want %q", envPath, got, want)
+	}
+	if got := os.Getenv("HTTPS_PROXY"); got != "" {
+		t.Errorf("os.Getenv(%q) = %q, want empty (must not mutate process env)", "HTTPS_PROXY", got)
+	}
+	if got := os.Getenv("SSL_CERT_FILE"); got != "" {
+		t.Errorf("os.Getenv(%q) = %q, want empty (must not mutate process env)", "SSL_CERT_FILE", got)
+	}
+}
+
+func TestSearchCmd_DeduplicatesTLDsAndSanitizesOutput(t *testing.T) {
+	origWait := searchRateLimitWait
+	searchRateLimitWait = 0
+	t.Cleanup(func() { searchRateLimitWait = origWait })
+
+	var requested []string
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requested = append(requested, r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"SUCCESS","response":{"avail":"yes","premium":"no","price":"9.73\u001b[2J"}}`))
+	})
+
+	out, _, err := executeWithMockHandler(t, handler, nil, "search", "myidea", "--tlds", "com,.COM,dev, com ")
+	if err != nil {
+		t.Fatalf("search with duplicate TLDs unexpected error: %v", err)
+	}
+	if got, want := len(requested), 2; got != want {
+		t.Errorf("API calls for deduplicated TLDs = %d (%v), want %d", got, requested, want)
+	}
+	if strings.Contains(out, "\x1b[2J") {
+		t.Errorf("search output contained raw ANSI clear sequence: %q", out)
+	}
+	if !strings.Contains(out, "myidea.com") || !strings.Contains(out, "myidea.dev") {
+		t.Errorf("search output = %q, want both myidea.com and myidea.dev", out)
+	}
+}
+
+func TestListTLDsCmd_WarmCacheJSONOfflineAndForce(t *testing.T) {
+	cacheDir := t.TempDir()
+	origOverride := tldCacheDirOverride
+	tldCacheDirOverride = cacheDir
+	t.Cleanup(func() { tldCacheDirOverride = origOverride })
+
+	// Write a legacy compact cache file to verify warm-cache JSON formatting without credentials.
+	compact := `{"com":{"registration":"9.73","renewal":"10.37","transfer":"9.73"}}`
+	if err := os.WriteFile(filepath.Join(cacheDir, tldCacheFile), []byte(compact), 0o600); err != nil {
+		t.Fatalf("writing tlds.json fixture: %v", err)
+	}
+
+	clientCalls := 0
+	app := &cliApp{
+		v: viper.New(),
+		newClient: func() (*porkbun.Client, error) {
+			clientCalls++
+			return nil, os.ErrPermission
+		},
+	}
+
+	cmd := newListTLDsCmd(app)
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&bytes.Buffer{})
+	cmd.SetArgs([]string{"--json"})
+	if err := cmd.ExecuteContext(t.Context()); err != nil {
+		t.Fatalf("list-tlds --json on warm cache unexpected error: %v", err)
+	}
+	if clientCalls != 0 {
+		t.Errorf("list-tlds --json warm cache called newClient %d times, want 0", clientCalls)
+	}
+	if !strings.Contains(out.String(), "\"registration\": \"9.73\"") {
+		t.Errorf("list-tlds --json warm cache output = %q, want 2-space indented JSON", out.String())
+	}
+
+	// Expire cache and verify --force triggers client call.
+	old := time.Now().Add(-8 * 24 * time.Hour)
+	_ = os.Chtimes(filepath.Join(cacheDir, tldCacheFile), old, old)
+	cmdForce := newListTLDsCmd(app)
+	cmdForce.SetOut(&bytes.Buffer{})
+	cmdForce.SetErr(&bytes.Buffer{})
+	cmdForce.SetArgs([]string{"--json", "--force"})
+	if err := cmdForce.ExecuteContext(t.Context()); err == nil {
+		t.Fatalf("list-tlds --json --force expected client error, got nil")
+	}
+	if got, want := clientCalls, 1; got != want {
+		t.Errorf("list-tlds --json --force called newClient %d times, want %d", got, want)
 	}
 }
 

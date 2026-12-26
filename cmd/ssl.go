@@ -17,6 +17,9 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -112,17 +115,22 @@ func newSSLStatusCmd(app *cliApp) *cobra.Command {
 				expiryStyle = theme.Warn
 			}
 
-			_, _ = fmt.Fprintf(out, "%s %s\n", theme.Accent.Render("Domain:"), domain)
-			_, _ = fmt.Fprintf(out, "%s %s\n", theme.Accent.Render("Subject:"), info.Subject)
-			_, _ = fmt.Fprintf(out, "%s %s\n", theme.Accent.Render("Issuer:"), info.Issuer)
-			_, _ = fmt.Fprintf(out, "%s %s\n", theme.Accent.Render("SANs:"), strings.Join(info.DNSNames, ", "))
+			sanitizedSANs := make([]string, len(info.DNSNames))
+			for i, name := range info.DNSNames {
+				sanitizedSANs[i] = theme.Sanitize(name)
+			}
+
+			_, _ = fmt.Fprintf(out, "%s %s\n", theme.Accent.Render("Domain:"), theme.Sanitize(domain))
+			_, _ = fmt.Fprintf(out, "%s %s\n", theme.Accent.Render("Subject:"), theme.Sanitize(info.Subject))
+			_, _ = fmt.Fprintf(out, "%s %s\n", theme.Accent.Render("Issuer:"), theme.Sanitize(info.Issuer))
+			_, _ = fmt.Fprintf(out, "%s %s\n", theme.Accent.Render("SANs:"), strings.Join(sanitizedSANs, ", "))
 			_, _ = fmt.Fprintf(out, "%s %s (%s)\n",
 				theme.Accent.Render("Expires:"),
 				info.NotAfter.Format(time.RFC3339),
 				expiryStyle.Render(fmt.Sprintf("%d days remaining", info.DaysRemaining)),
 			)
 			_, _ = fmt.Fprintf(out, "%s %d certs\n", theme.Muted.Render("Chain:"), info.ChainCount)
-			_, err = fmt.Fprintf(out, "%s %s\n", theme.Muted.Render("SHA-256:"), info.SHA256Fingerprint)
+			_, err = fmt.Fprintf(out, "%s %s\n", theme.Muted.Render("SHA-256:"), theme.Sanitize(info.SHA256Fingerprint))
 			return err
 		},
 	}
@@ -220,11 +228,15 @@ func newSSLRetrieveCmd(app *cliApp) *cobra.Command {
 			if certUpdated || keyUpdated {
 				statusText = "updated"
 			}
+			sanitizedSANs := make([]string, len(info.DNSNames))
+			for i, name := range info.DNSNames {
+				sanitizedSANs[i] = theme.Sanitize(name)
+			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s\n  Cert: %s\n  Key:  %s\n  SANs: %s (expires %s, %d days remaining)\n",
-				theme.Pass.Render(fmt.Sprintf("SSL bundle for %s %s", domain, statusText)),
-				certPath,
-				keyPath,
-				strings.Join(info.DNSNames, ", "),
+				theme.Pass.Render(fmt.Sprintf("SSL bundle for %s %s", theme.Sanitize(domain), statusText)),
+				theme.Sanitize(certPath),
+				theme.Sanitize(keyPath),
+				strings.Join(sanitizedSANs, ", "),
 				info.NotAfter.Format(time.RFC3339),
 				info.DaysRemaining,
 			)
@@ -248,21 +260,65 @@ func cleanFilename(flagName, raw string) (string, error) {
 }
 
 func writeFileIfChangedAtomic(root *os.Root, name string, data []byte, perm os.FileMode) (bool, error) {
-	if existing, err := root.ReadFile(name); err == nil && bytes.Equal(existing, data) {
-		_ = root.Chmod(name, perm)
-		return false, nil
+	if info, err := root.Lstat(name); err == nil && info.Mode().IsRegular() {
+		if existing, readErr := root.ReadFile(name); readErr == nil && bytes.Equal(existing, data) {
+			if chmodErr := root.Chmod(name, perm); chmodErr != nil {
+				return false, chmodErr
+			}
+			return false, nil
+		}
 	}
-	tmp := name + ".tmp"
-	if err := root.WriteFile(tmp, data, perm); err != nil {
+
+	tmpName, tmpFile, err := createExclusiveTempFile(root, name)
+	if err != nil {
 		return false, err
 	}
-	if err := root.Chmod(tmp, perm); err != nil {
-		_ = root.Remove(tmp)
+
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = root.Remove(tmpName)
+		}
+	}()
+
+	if _, err := tmpFile.Write(data); err != nil {
+		_ = tmpFile.Close()
 		return false, err
 	}
-	if err := root.Rename(tmp, name); err != nil {
-		_ = root.Remove(tmp)
+	if err := tmpFile.Chmod(perm); err != nil {
+		_ = tmpFile.Close()
 		return false, err
 	}
+	if err := tmpFile.Sync(); err != nil {
+		_ = tmpFile.Close()
+		return false, err
+	}
+	if err := tmpFile.Close(); err != nil {
+		return false, err
+	}
+	if err := root.Rename(tmpName, name); err != nil {
+		return false, err
+	}
+	cleanup = false
 	return true, nil
+}
+
+func createExclusiveTempFile(root *os.Root, name string) (string, *os.File, error) {
+	const maxAttempts = 16
+	var buf [8]byte
+	for range maxAttempts {
+		if _, err := rand.Read(buf[:]); err != nil {
+			return "", nil, fmt.Errorf("generating temp filename: %w", err)
+		}
+		tmpName := fmt.Sprintf(".%s.%s.tmp", name, hex.EncodeToString(buf[:]))
+		// Always create with 0600 initially so secret key bytes are never exposed before final chmod/rename.
+		f, err := root.OpenFile(tmpName, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err == nil {
+			return tmpName, f, nil
+		}
+		if !errors.Is(err, os.ErrExist) {
+			return "", nil, err
+		}
+	}
+	return "", nil, fmt.Errorf("creating exclusive temp file for %q: exhausted attempts", name)
 }

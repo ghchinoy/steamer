@@ -30,6 +30,7 @@ const (
 	defaultBaseURL     = "https://api.porkbun.com/api/json/v3"
 	defaultHTTPTimeout = 30 * time.Second
 	maxResponseBytes   = 10 << 20 // 10 MiB
+	maxErrorReadBytes  = 4096
 	maxErrorBodyBytes  = 256
 )
 
@@ -88,7 +89,8 @@ func NewClient(apiKey, secretKey string) *Client {
 		SecretAPIKey: secretKey,
 		BaseURL:      defaultBaseURL,
 		HTTPClient: &http.Client{
-			Timeout: defaultHTTPTimeout,
+			Timeout:       defaultHTTPTimeout,
+			CheckRedirect: refuseRedirects,
 		},
 	}
 }
@@ -106,6 +108,10 @@ func (c *Client) Ping(ctx context.Context) (*PingResponse, error) {
 	return &res, nil
 }
 
+func refuseRedirects(req *http.Request, _ []*http.Request) error {
+	return fmt.Errorf("redirects are not allowed (attempted redirect to %s)", req.URL.Redacted())
+}
+
 func (c *Client) baseRequest() BaseRequest {
 	return BaseRequest{
 		APIKey:       c.APIKey,
@@ -121,10 +127,18 @@ func (c *Client) baseURL() string {
 }
 
 func (c *Client) httpClient() *http.Client {
-	if c.HTTPClient != nil {
+	if c.HTTPClient == nil {
+		return &http.Client{
+			Timeout:       defaultHTTPTimeout,
+			CheckRedirect: refuseRedirects,
+		}
+	}
+	if c.HTTPClient.CheckRedirect != nil {
 		return c.HTTPClient
 	}
-	return &http.Client{Timeout: defaultHTTPTimeout}
+	clientCopy := *c.HTTPClient
+	clientCopy.CheckRedirect = refuseRedirects
+	return &clientCopy
 }
 
 func (c *Client) post(ctx context.Context, endpoint string, body, result any) error {
@@ -147,30 +161,41 @@ func (c *Client) post(ctx context.Context, endpoint string, body, result any) er
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
-	if err != nil {
-		return fmt.Errorf("reading response body: %w", err)
-	}
-	if len(respBody) > maxResponseBytes {
-		return fmt.Errorf("response body exceeded %d bytes", maxResponseBytes)
-	}
-
 	if resp.StatusCode != http.StatusOK {
+		errBody, readErr := io.ReadAll(io.LimitReader(resp.Body, maxErrorReadBytes))
+		if readErr != nil {
+			return fmt.Errorf("reading error response body: %w", readErr)
+		}
 		var apiErr APIResponse
-		if err := json.Unmarshal(respBody, &apiErr); err == nil && apiErr.Message != "" {
+		if json.Unmarshal(errBody, &apiErr) == nil && apiErr.Message != "" {
 			return fmt.Errorf("api error: %s", apiErr.Message)
 		}
-		snippet := strings.TrimSpace(string(respBody))
+		snippet := strings.TrimSpace(string(errBody))
 		if len(snippet) > maxErrorBodyBytes {
 			snippet = snippet[:maxErrorBodyBytes] + "..."
 		}
 		return fmt.Errorf("api error: %s (status %d)", snippet, resp.StatusCode)
 	}
 
-	dec := json.NewDecoder(bytes.NewReader(respBody))
+	limited := &io.LimitedReader{R: resp.Body, N: maxResponseBytes + 1}
+	dec := json.NewDecoder(limited)
 	dec.UseNumber()
 	if err := dec.Decode(result); err != nil {
+		if limited.N <= 0 {
+			return fmt.Errorf("response body exceeded %d bytes", maxResponseBytes)
+		}
 		return fmt.Errorf("decoding response body: %w", err)
+	}
+	if limited.N <= 0 {
+		return fmt.Errorf("response body exceeded %d bytes", maxResponseBytes)
+	}
+	// Drain any remaining bytes up to the limit so persistent HTTP/1.1 connections can be reused,
+	// while still catching oversized trailing payloads.
+	if _, err := io.Copy(io.Discard, limited); err != nil {
+		return fmt.Errorf("draining response body: %w", err)
+	}
+	if limited.N <= 0 {
+		return fmt.Errorf("response body exceeded %d bytes", maxResponseBytes)
 	}
 	return nil
 }

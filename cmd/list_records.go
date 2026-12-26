@@ -65,10 +65,10 @@ func newListRecordsCmd(app *cliApp) *cobra.Command {
 			)
 			for _, r := range records {
 				_, _ = fmt.Fprintf(out, "%s %-25s %s %-30s\n",
-					theme.ID.Render(fmt.Sprintf("%-10s", string(r.ID))),
-					r.Name,
-					theme.Muted.Render(fmt.Sprintf("%-10s", r.Type)),
-					r.Content,
+					theme.ID.Render(fmt.Sprintf("%-10s", theme.Sanitize(string(r.ID)))),
+					theme.Sanitize(r.Name),
+					theme.Muted.Render(fmt.Sprintf("%-10s", theme.Sanitize(r.Type))),
+					theme.Sanitize(r.Content),
 				)
 			}
 			return nil

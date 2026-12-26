@@ -82,7 +82,7 @@ func newEmailListCmd(app *cliApp) *cobra.Command {
 
 			out := cmd.OutOrStdout()
 			if len(res.Forwards) == 0 {
-				_, err = fmt.Fprintf(out, "No email forwards found for %s.\n", domain)
+				_, err = fmt.Fprintf(out, "No email forwards found for %s.\n", theme.Sanitize(domain))
 				return err
 			}
 
@@ -94,9 +94,9 @@ func newEmailListCmd(app *cliApp) *cobra.Command {
 
 			for _, f := range res.Forwards {
 				_, _ = fmt.Fprintf(out, "%s %-32s %s\n",
-					theme.ID.Render(fmt.Sprintf("%-32s", f.Address)),
-					f.ForwardTo,
-					theme.Muted.Render(f.Created),
+					theme.ID.Render(fmt.Sprintf("%-32s", theme.Sanitize(f.Address))),
+					theme.Sanitize(f.ForwardTo),
+					theme.Muted.Render(theme.Sanitize(f.Created)),
 				)
 			}
 
@@ -163,7 +163,7 @@ func newEmailAddCmd(app *cliApp) *cobra.Command {
 
 			_, err = fmt.Fprintln(cmd.OutOrStdout(), theme.Pass.Render(fmt.Sprintf(
 				"Successfully created email forward: %s@%s -> %s",
-				cleanAddr, domain, forwardTo,
+				theme.Sanitize(cleanAddr), theme.Sanitize(domain), theme.Sanitize(forwardTo),
 			)))
 			return err
 		},
@@ -227,7 +227,7 @@ func newEmailRmCmd(app *cliApp) *cobra.Command {
 
 			_, err = fmt.Fprintln(cmd.OutOrStdout(), theme.Pass.Render(fmt.Sprintf(
 				"Successfully deleted email forward: %s@%s -> %s",
-				cleanAddr, domain, forwardTo,
+				theme.Sanitize(cleanAddr), theme.Sanitize(domain), theme.Sanitize(forwardTo),
 			)))
 			return err
 		},

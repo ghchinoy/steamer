@@ -115,7 +115,7 @@ func newAddRecordCmd(app *cliApp, spec recordCmdSpec) *cobra.Command {
 			}
 			_, err = fmt.Fprintln(cmd.OutOrStdout(), theme.Pass.Render(fmt.Sprintf(
 				"Successfully created %s record for %s %s %s (ID: %s)",
-				spec.recordType, fqdn, verb, content, theme.ID.Render(recordID),
+				spec.recordType, theme.Sanitize(fqdn), verb, theme.Sanitize(content), theme.ID.Render(theme.Sanitize(recordID)),
 			)))
 			return err
 		},
@@ -126,12 +126,12 @@ func newAddRecordCmd(app *cliApp, spec recordCmdSpec) *cobra.Command {
 }
 
 func printJSON(w io.Writer, value any) error {
-	encoded, err := json.MarshalIndent(value, "", "  ")
-	if err != nil {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(value); err != nil {
 		return fmt.Errorf("encoding JSON: %w", err)
 	}
-	_, err = fmt.Fprintln(w, string(encoded))
-	return err
+	return nil
 }
 
 func formatFQDN(subdomain, domain string) string {
@@ -153,7 +153,7 @@ func confirmAction(cmd *cobra.Command, prompt string, skipConfirm bool) (bool, e
 		}
 	}
 
-	if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "%s [y/N]: ", theme.Warn.Render(prompt)); err != nil {
+	if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "%s [y/N]: ", theme.Warn.Render(theme.Sanitize(prompt))); err != nil {
 		return false, err
 	}
 

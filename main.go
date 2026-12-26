@@ -31,7 +31,7 @@ func main() {
 	defer stop()
 
 	if err := cmd.ExecuteContext(ctx); err != nil {
-		fmt.Fprintln(os.Stderr, theme.Fail.Render(fmt.Sprintf("Error: %v", err)))
+		fmt.Fprintln(os.Stderr, theme.Fail.Render(fmt.Sprintf("Error: %s", theme.Sanitize(err.Error()))))
 		os.Exit(1)
 	}
 }

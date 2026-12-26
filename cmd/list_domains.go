@@ -67,10 +67,10 @@ func newListDomainsCmd(app *cliApp) *cobra.Command {
 					statusColor = theme.Warn
 				}
 				_, _ = fmt.Fprintf(out, "%-25s %s %s %-20s\n",
-					d.Domain,
-					statusColor.Render(fmt.Sprintf("%-10s", d.Status)),
-					theme.Muted.Render(fmt.Sprintf("%-10s", d.TLD)),
-					d.ExpireDate,
+					theme.Sanitize(d.Domain),
+					statusColor.Render(fmt.Sprintf("%-10s", theme.Sanitize(d.Status))),
+					theme.Muted.Render(fmt.Sprintf("%-10s", theme.Sanitize(d.TLD))),
+					theme.Sanitize(d.ExpireDate),
 				)
 			}
 			return nil

@@ -139,3 +139,40 @@ func TestValidatePathSegment(t *testing.T) {
 		})
 	}
 }
+
+func TestClient_RefusesRedirects(t *testing.T) {
+	redirectHits := 0
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/ping" {
+			http.Redirect(w, r, "https://attacker.example/steal", http.StatusTemporaryRedirect)
+			return
+		}
+		redirectHits++
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"SUCCESS"}`))
+	})
+
+	client := newTestClient(handler)
+	_, err := client.Ping(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "redirects are not allowed") {
+		t.Fatalf("Ping(ctx) on 307 redirect error = %v, want redirect refusal", err)
+	}
+	if redirectHits != 0 {
+		t.Errorf("redirect target hits = %d, want 0", redirectHits)
+	}
+}
+
+func TestClient_RejectsOversizedResponse(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"SUCCESS","yourIp":"`))
+		_, _ = w.Write([]byte(strings.Repeat("a", maxResponseBytes+128)))
+		_, _ = w.Write([]byte(`"}`))
+	})
+
+	client := newTestClient(handler)
+	_, err := client.Ping(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "exceeded") {
+		t.Fatalf("Ping(ctx) on >10MiB body error = %v, want size limit error", err)
+	}
+}

@@ -8,6 +8,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-25
+
+### Added
+
+- **Performance & UX:** Streamed human-readable `steamer search` results incrementally as each domain completes, paced rate-limit intervals from request start, and deduplicated `--tlds` entries `[steamer-ixy]`.
+- **Performance & UX:** Added per-domain DNS record caching, request cancellation, stale-response protection, an `r` refresh keybind, and `tea.WindowSizeMsg` viewport windowing with scroll indicators to the Bubble Tea TUI `[steamer-ixy]`.
+- **Performance & UX:** Enabled offline warm-cache hits for `steamer list-tlds --json` without requiring API credentials by streaming cached JSON directly, and switched `printJSON` to stream with `json.NewEncoder` `[steamer-ixy]`.
+
+### Changed
+
+- **Performance:** Streamed HTTP 200 responses directly from a size-capped reader into `json.NewDecoder` in `porkbun.Client`, eliminating double-buffering heap allocations on large API payloads `[steamer-ixy]`.
+- Updated `.goreleaser.yml` Homebrew cask post-install hook from `post.install` to `post.install_steps` for GoReleaser v2.20+.
+
+### Security
+
+- Hardened `ssl retrieve` atomic file writes to use `O_CREATE|O_EXCL` crypto-random temporary filenames inside `os.Root` (`0600` initial mode) and `Lstat` checks, preventing predictable `.tmp` file capture and in-root symlink overwrites `[steamer-63m]`.
+- Replaced `godotenv.Load()` with `godotenv.Read()` and an explicit Porkbun credential allowlist (`PORKBUN_APIKEY`, `PORKBUN_SECRETAPIKEY`, `API_KEY`, `API_SECRET`), preventing untrusted `.env` files from injecting arbitrary process environment variables such as `HTTPS_PROXY` or `SSL_CERT_FILE` `[steamer-63m]`.
+- Configured `porkbun.Client` with a `CheckRedirect` policy that refuses HTTP redirects so API credentials in POST bodies are never replayed across origins or downgraded schemes `[steamer-63m]`.
+- Added shared ANSI/VT escape and control-character sanitization (`theme.Sanitize`) for human-readable CLI output, stderr errors, and Bubble Tea TUI views `[steamer-63m]`.
+- Pinned all GitHub Actions in CI and Release workflows to immutable commit SHAs with `persist-credentials: false`, scoped `contents: write` to the release job only, and pinned `golangci-lint`, `govulncheck`, and `goreleaser` versions `[steamer-63m]`.
+- Upgraded Go module floor to `go 1.27.5` and updated dependencies to resolve Go standard library advisories (`GO-2026-7052`, `GO-2026-7051`, `GO-2026-7049`, `GO-2026-7038`) `[steamer-63m]`.
+
 ## [0.3.0] - 2026-11-21
 
 ### Added
@@ -65,7 +87,8 @@ _Initial release._
 
 - Aligned `go.mod` module path to `github.com/ghchinoy/steamer` for `go install` compatibility and resolved initial `golangci-lint` issues `[steamer-m6f]`, `[steamer-rcu]`, `[steamer-7ft]`, `[steamer-eew]`, `[steamer-zod]`.
 
-[Unreleased]: https://github.com/ghchinoy/steamer/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/ghchinoy/steamer/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/ghchinoy/steamer/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/ghchinoy/steamer/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/ghchinoy/steamer/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/ghchinoy/steamer/releases/tag/v0.1.0

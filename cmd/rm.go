@@ -75,7 +75,7 @@ func newRmCmd(app *cliApp) *cobra.Command {
 
 			_, err = fmt.Fprintln(cmd.OutOrStdout(), theme.Pass.Render(fmt.Sprintf(
 				"Successfully deleted record %s from %s",
-				theme.ID.Render(recordID), domain,
+				theme.ID.Render(theme.Sanitize(recordID)), theme.Sanitize(domain),
 			)))
 			return err
 		},

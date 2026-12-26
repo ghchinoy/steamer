@@ -93,6 +93,63 @@ func TestSSLCmd_StatusAndRetrieve(t *testing.T) {
 	}
 }
 
+func TestWriteFileIfChangedAtomic_ExclusiveAndSymlinkSafe(t *testing.T) {
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatalf("os.OpenRoot(%q) unexpected error: %v", dir, err)
+	}
+	defer func() { _ = root.Close() }()
+
+	// Pre-create a predictable ".tmp" file (with permissive 0644 mode) and an in-root symlink to a decoy file.
+	if err := root.WriteFile("privkey.pem.tmp", []byte("attacker-file"), 0o600); err != nil {
+		t.Fatalf("creating predictable tmp file: %v", err)
+	}
+	if err := root.Chmod("privkey.pem.tmp", 0o644); err != nil {
+		t.Fatalf("setting permissive mode on predictable tmp file: %v", err)
+	}
+	if err := root.WriteFile("decoy.txt", []byte("original-decoy"), 0o600); err != nil {
+		t.Fatalf("creating decoy file: %v", err)
+	}
+	if err := os.Symlink("decoy.txt", filepath.Join(dir, "privkey.pem")); err != nil {
+		t.Fatalf("creating in-root symlink: %v", err)
+	}
+
+	secret := []byte("PRIVATE-KEY-MATERIAL")
+	updated, err := writeFileIfChangedAtomic(root, "privkey.pem", secret, 0o600)
+	if err != nil {
+		t.Fatalf("writeFileIfChangedAtomic(root, %q, ...) unexpected error: %v", "privkey.pem", err)
+	}
+	if !updated {
+		t.Errorf("writeFileIfChangedAtomic(root, %q, ...) updated = false, want true", "privkey.pem")
+	}
+
+	// Predictable ".tmp" file must remain untouched (random exclusive temp file used instead).
+	tmpContent, err := root.ReadFile("privkey.pem.tmp")
+	if err != nil {
+		t.Fatalf("reading predictable tmp file: %v", err)
+	}
+	if string(tmpContent) != "attacker-file" {
+		t.Errorf("predictable tmp file content = %q, want untouched %q", string(tmpContent), "attacker-file")
+	}
+
+	// Decoy symlink target must remain untouched, and privkey.pem must now be a regular 0600 file.
+	decoyContent, err := root.ReadFile("decoy.txt")
+	if err != nil {
+		t.Fatalf("reading decoy file: %v", err)
+	}
+	if string(decoyContent) != "original-decoy" {
+		t.Errorf("decoy symlink target overwritten with %q, want %q", string(decoyContent), "original-decoy")
+	}
+	info, err := os.Lstat(filepath.Join(dir, "privkey.pem"))
+	if err != nil {
+		t.Fatalf("os.Lstat(privkey.pem) unexpected error: %v", err)
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
+		t.Errorf("privkey.pem mode = %v, want regular file 0600", info.Mode())
+	}
+}
+
 func testCertPairPEM(t *testing.T) (string, string) {
 	t.Helper()
 	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
