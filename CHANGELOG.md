@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Agent Naming Service (ANS) management and verification suite (`steamer ans`): `list`, `get`, `register`, `advance`, `check`, `certs` (with optional atomic `identity.pem` export), `enable-dnssec`, `rotate-identity`, `revoke`, `search`, plus credential-free public verification commands `verify-host`, `verify-artifact`, and `verify-manifest` `[steamer-1la]`.
+- Header-authenticated and public unauthenticated `GET` request support in `porkbun.Client`, plus full `/ans/*` client methods (`internal/porkbun/ans.go`) `[steamer-1la]`.
+
 ## [0.4.0] - 2026-12-25
 
 ### Added

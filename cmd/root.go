@@ -42,13 +42,16 @@ const (
 	GroupEmail = "email"
 	// GroupSSL is for managed SSL certificate commands.
 	GroupSSL = "ssl"
+	// GroupANS is for Agent Naming Service (ANS) commands.
+	GroupANS = "ans"
 )
 
 type cliApp struct {
-	v          *viper.Viper
-	cfgFile    string
-	dotenvPath string
-	newClient  func() (*porkbun.Client, error)
+	v               *viper.Viper
+	cfgFile         string
+	dotenvPath      string
+	newClient       func() (*porkbun.Client, error)
+	newPublicClient func() *porkbun.Client
 }
 
 // ExecuteContext runs the root CLI command with the given context.
@@ -63,6 +66,9 @@ func NewRootCmd() *cobra.Command {
 		dotenvPath: ".env",
 	}
 	app.newClient = app.defaultClient
+	app.newPublicClient = func() *porkbun.Client {
+		return porkbun.NewClient("", "")
+	}
 
 	rootCmd := &cobra.Command{
 		Use:           "steamer",
@@ -82,6 +88,7 @@ func NewRootCmd() *cobra.Command {
 		&cobra.Group{ID: GroupTUI, Title: "Interactive Commands:"},
 		&cobra.Group{ID: GroupEmail, Title: "Email Forwarding Commands:"},
 		&cobra.Group{ID: GroupSSL, Title: "SSL Certificate Commands:"},
+		&cobra.Group{ID: GroupANS, Title: "Agent Naming (ANS) Commands:"},
 	)
 
 	rootCmd.PersistentFlags().StringVar(&app.cfgFile, "config", "", "config file (default is $HOME/.config/steamer/config.yaml)")
@@ -95,6 +102,7 @@ func NewRootCmd() *cobra.Command {
 		newAddCNAMECmd(app),
 		newAddNSCmd(app),
 		newAddTXTCmd(app),
+		newANSCmd(app),
 		newEmailCmd(app),
 		newListDomainsCmd(app),
 		newListRecordsCmd(app),

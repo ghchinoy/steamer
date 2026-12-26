@@ -51,6 +51,19 @@ func TestNewRootCmd_SubcommandsRegistered(t *testing.T) {
 		{"email", "rm"},
 		{"ssl", "status"},
 		{"ssl", "retrieve"},
+		{"ans", "list"},
+		{"ans", "get"},
+		{"ans", "register"},
+		{"ans", "advance"},
+		{"ans", "check"},
+		{"ans", "certs"},
+		{"ans", "enable-dnssec"},
+		{"ans", "rotate-identity"},
+		{"ans", "revoke"},
+		{"ans", "search"},
+		{"ans", "verify-host"},
+		{"ans", "verify-artifact"},
+		{"ans", "verify-manifest"},
 	}
 
 	for _, path := range wantPaths {
@@ -420,6 +433,14 @@ func executeWithMockHandler(t *testing.T, handler http.Handler, stdin *strings.R
 				},
 			}, nil
 		},
+		newPublicClient: func() *porkbun.Client {
+			return &porkbun.Client{
+				BaseURL: "https://porkbun.test",
+				HTTPClient: &http.Client{
+					Transport: testRoundTripper{handler: handler},
+				},
+			}
+		},
 	}
 
 	root := &cobra.Command{
@@ -433,6 +454,7 @@ func executeWithMockHandler(t *testing.T, handler http.Handler, stdin *strings.R
 		&cobra.Group{ID: GroupTUI, Title: "Interactive Commands:"},
 		&cobra.Group{ID: GroupEmail, Title: "Email Forwarding Commands:"},
 		&cobra.Group{ID: GroupSSL, Title: "SSL Certificate Commands:"},
+		&cobra.Group{ID: GroupANS, Title: "Agent Naming (ANS) Commands:"},
 	)
 	root.AddCommand(
 		newAddACmd(app),
@@ -440,6 +462,7 @@ func executeWithMockHandler(t *testing.T, handler http.Handler, stdin *strings.R
 		newAddCNAMECmd(app),
 		newAddNSCmd(app),
 		newAddTXTCmd(app),
+		newANSCmd(app),
 		newEmailCmd(app),
 		newListDomainsCmd(app),
 		newListRecordsCmd(app),

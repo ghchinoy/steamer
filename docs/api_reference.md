@@ -295,6 +295,29 @@ Retrieves the auto-renewed Let's Encrypt certificate bundle for a domain (requir
 
 ---
 
+## Agent Naming (ANS)
+
+Porkbun's experimental Agent Naming Service registers AI agents under Porkbun-managed domains, seals them in a public transparency log (`https://tl.ans.porkbun.com`), issues identity certificates, and supports public content provenance verification.
+
+### Account & Agent Lifecycle (Authenticated)
+- **List Agents:** `GET` or `POST` `/ans/listAll` → `{"status": "SUCCESS", "agents": [...]}`
+- **Get Agent:** `GET` or `POST` `/ans/get/{agentId}` → `{"status": "SUCCESS", "agent": {...}}`
+- **Register Agent (Public & Permanent):** `POST` `/ans/register` (`endpointUrl`, `identityCsrPEM`, optional `version`, `protocol`, `displayName`, `description`, `capabilities`, `metaDataUrl`, `transports`, `agentHost`, `serverCertificatePEM`, `dryRun`)
+- **Advance Validation:** `POST` `/ans/advance/{agentId}` (optional `dryRun`; repeat until `agentStatus == "ACTIVE"`)
+- **Verify Registered Agent:** `GET` or `POST` `/ans/check/{agentId}` → `verdict` (`PASS`/`FAIL`/`INCONCLUSIVE`), `proofs` (`identity`, `liveness`, `possession`), `log`, `checks`
+- **Fetch Identity Certificates:** `GET` `/ans/certificates/{agentId}` (header auth `X-API-Key` / `X-Secret-API-Key`; returns `certificatePEM`, `chainPEM`, `x5c`, `fingerprint`, `keyType`, `signsWith`)
+- **Enable DNSSEC:** `POST` `/ans/enableDnssec/{agentId}` (optional `dryRun`)
+- **Rotate Identity Key:** `POST` `/ans/rotateIdentity/{agentId}` (`identityCsrPEM`, optional `dryRun`)
+- **Revoke Agent (Permanent & Public):** `POST` `/ans/revoke/{agentId}` (`confirm: "revoke"`, `reason`, optional `comments`, `dryRun`)
+- **Search Public Directory:** `POST` `/ans/search` (`query`, optional `tags`, `capabilities`, `pageSize`, `pageToken`)
+
+### Public Verification (No Credentials Required)
+- **Verify Agent Host:** `GET` `/ans/verifyHost/{host}[?version=...]`
+- **Verify Published Artifact Provenance:** `GET` `/ans/verifyArtifact?url=...[&fresh=1]`
+- **Verify Signed Provenance Manifest:** `GET` `/ans/verifyManifest?url=...[&checkArtifacts=0][&fresh=1]`
+
+---
+
 ## Additional API v3.149 Namespaces
 
 The upstream [OpenAPI 3.0.0 spec](https://porkbun.com/api/json/v3/spec) also exposes the following namespaces not yet wrapped by `steamer`:
@@ -305,7 +328,6 @@ The upstream [OpenAPI 3.0.0 spec](https://porkbun.com/api/json/v3/spec) also exp
 | **API Key Management** | 8 | Key request/approval flow, key revocation, single-domain site sharing |
 | **Cloudflare Connect** | 17 | Connect domains to customer Cloudflare accounts and manage Cloudflare DNS & zone settings |
 | **Hosting** | 35 | Static hosting deployment and managed WordPress hosting (staging, backups, posts/media) |
-| **Agent Naming (ANS)** | 16 | Experimental AI agent identity certificates, transparency log verification, signed content manifests |
 | **Webhooks** | 11 | Signed real-time webhook subscriptions, deliveries, retries, secret rotation |
 | **Link in Bio** | 11 | Profile, links, appearance, and social icon management |
 | **Aftermarket / Closeouts / Marketplace** | 6 | Aftermarket search, expired-domain closeout search & purchase, marketplace listings |

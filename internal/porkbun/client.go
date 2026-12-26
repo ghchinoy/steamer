@@ -154,7 +154,24 @@ func (c *Client) post(ctx context.Context, endpoint string, body, result any) er
 		return fmt.Errorf("creating http request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	return c.doJSON(req, result)
+}
 
+func (c *Client) get(ctx context.Context, endpoint string, auth bool, result any) error {
+	reqURL := fmt.Sprintf("%s/%s", c.baseURL(), strings.TrimLeft(endpoint, "/"))
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
+	if err != nil {
+		return fmt.Errorf("creating http request: %w", err)
+	}
+	if auth {
+		req.Header.Set("X-API-Key", c.APIKey)
+		req.Header.Set("X-Secret-API-Key", c.SecretAPIKey)
+	}
+	return c.doJSON(req, result)
+}
+
+func (c *Client) doJSON(req *http.Request, result any) error {
 	resp, err := c.httpClient().Do(req)
 	if err != nil {
 		return fmt.Errorf("sending http request: %w", err)

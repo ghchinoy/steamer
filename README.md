@@ -4,9 +4,9 @@
 [![Release](https://img.shields.io/github/v/release/ghchinoy/steamer)](https://github.com/ghchinoy/steamer/releases/latest)
 [![License](https://img.shields.io/github/license/ghchinoy/steamer)](LICENSE)
 
-Manage your [Porkbun](https://porkbun.com) domains, DNS records, email forwarding, and managed SSL certificates from the terminal — interactively or in scripts and AI agent workflows.
+Manage your [Porkbun](https://porkbun.com) domains, DNS records, email forwarding, managed SSL certificates, and AI agent identities (ANS) from the terminal — interactively or in scripts and AI agent workflows.
 
-Search domain availability and TLD pricing, create or safely delete DNS records (`A`, `AAAA`, `CNAME`, `NS`, `TXT`), configure email forwarding rules, and atomically sync auto-renewed wildcard SSL bundles without opening the web dashboard.
+Search domain availability and TLD pricing, create or safely delete DNS records (`A`, `AAAA`, `CNAME`, `NS`, `TXT`), configure email forwarding rules, sync auto-renewed wildcard SSL bundles, and register or verify AI agents in Porkbun's Agent Naming Service without opening the web dashboard.
 
 ## Capabilities
 
@@ -14,6 +14,7 @@ Search domain availability and TLD pricing, create or safely delete DNS records 
 - **Domain Discovery & TLD Pricing:** Check single-domain or multi-TLD phrase availability with live streaming output and automatic rate-limit pacing (`search`), and browse locally cached TLD registration/renewal/transfer pricing (`list-tlds`, works offline on a warm 7-day cache).
 - **Email Forwarding:** List configured rules, quota usage, and MX/SPF DNS status (`email list`), add rules (`email add`), and safely remove rules (`email rm`).
 - **Managed SSL Bundles:** Inspect certificate issuer, SANs, expiry, and SHA-256 fingerprint without touching disk (`ssl status`), or atomically sync `fullchain.pem` (`0644`) and `privkey.pem` (`0600`) for hot-reloading TLS services (`ssl retrieve`, skipping rewrites when unchanged).
+- **Agent Naming Service (ANS):** Register, validate (`advance`), inspect (`list`, `get`, `certs`), enable DNSSEC, rotate identity keys, and revoke AI agents in Porkbun's transparency log; search the public agent directory; and publicly verify agent hosts, published artifacts, and signed manifests without API keys.
 - **Interactive Terminal Browser:** Navigate domains and DNS records with keyboard shortcuts, viewport scrolling, in-memory record caching, and on-demand refresh (`tui`).
 - **Deterministic Automation:** Pass `--json` to any query or mutation command for structured, script- and agent-friendly stdout while errors stay on stderr.
 
@@ -144,6 +145,25 @@ steamer ssl retrieve example.com --out-dir ./certs
 steamer ssl retrieve example.com --out-dir /etc/tls/certs --cert-file cert.pem --key-file key.pem --json
 ```
 
+### Agent Naming Service (ANS)
+
+```bash
+# Public verification commands (no Porkbun API credentials required)
+steamer ans verify-host myagent.example.com
+steamer ans verify-artifact https://example.com/guide.html
+steamer ans verify-manifest https://example.com/.well-known/apm.json --json
+
+# Manage AI agents registered under your Porkbun account
+steamer ans list
+steamer ans register --endpoint https://myagent.example.com/mcp --csr ./identity.csr --dry-run
+steamer ans advance <agent-id>
+steamer ans check <agent-id>
+steamer ans certs <agent-id> --out-dir ./certs
+steamer ans rotate-identity <agent-id> --csr ./new-identity.csr
+steamer ans revoke <agent-id> --reason CESSATION_OF_OPERATION --yes
+steamer ans search "domain search" --json
+```
+
 ### Command Reference
 
 | Command | Description | Flags |
@@ -164,6 +184,19 @@ steamer ssl retrieve example.com --out-dir /etc/tls/certs --cert-file cert.pem -
 | `steamer email rm <domain> <addr> <to>` | Remove an email forwarding rule | `-y, --yes`, `--json` |
 | `steamer ssl status <domain>` | Inspect Porkbun managed SSL issuer, SANs, and expiry | `--json` |
 | `steamer ssl retrieve <domain>` | Atomically save `fullchain.pem` (`0644`) & `privkey.pem` (`0600`) | `--out-dir`, `--cert-file`, `--key-file`, `--json` |
+| `steamer ans list` | List all ANS agents registered in your account | `--json` |
+| `steamer ans get <agent-id>` | Inspect a registered ANS agent by ID | `--json` |
+| `steamer ans register` | Register an AI agent in Porkbun's ANS transparency log | `--endpoint`, `--csr`, `--version`, `--protocol`, `--dry-run`, `-y`, `--json` |
+| `steamer ans advance <agent-id>` | Run an ANS DNS validation round toward `ACTIVE` | `--dry-run`, `--json` |
+| `steamer ans check <agent-id>` | Independently verify a registered agent's ANS proofs | `--json` |
+| `steamer ans certs <agent-id>` | Fetch identity certificates (optionally save `identity.pem`) | `--out-dir`, `--json` |
+| `steamer ans enable-dnssec <agent-id>` | Sign the agent domain's zone and publish its DS record | `--dry-run`, `--json` |
+| `steamer ans rotate-identity <agent-id>` | Re-issue identity certificate for a new CSR key | `--csr`, `--dry-run`, `--json` |
+| `steamer ans revoke <agent-id>` | Permanently revoke an agent in the transparency log | `--reason`, `--comments`, `--dry-run`, `-y`, `--json` |
+| `steamer ans search <query>` | Search Porkbun's public AI agent directory | `--tag`, `--capability`, `--page-size`, `--page-token`, `--json` |
+| `steamer ans verify-host <host>` | Publicly verify any ANS agent by hostname (no API key) | `--version`, `--json` |
+| `steamer ans verify-artifact <url>` | Publicly verify content provenance for a URL (no API key) | `--fresh`, `--json` |
+| `steamer ans verify-manifest <url>` | Publicly verify a signed provenance manifest (no API key) | `--skip-artifacts`, `--fresh`, `--json` |
 | `steamer version` | Display steamer version and build metadata | `--json` |
 
 ## How It's Built
