@@ -8,6 +8,13 @@ Manage your [Porkbun](https://porkbun.com) domains, DNS records, email forwardin
 
 Search domain availability and TLD pricing, create or safely delete DNS records (`A`, `AAAA`, `CNAME`, `NS`, `TXT`), configure email forwarding rules, sync auto-renewed wildcard SSL bundles, and register or verify AI agents in Porkbun's Agent Naming Service without opening the web dashboard.
 
+> [!NOTE]
+> **Maintenance Mode & Official Porkbun Tools:** Porkbun now offers official, OpenAPI-generated first-party tools covering the full Porkbun API v3:
+> - **[Official Porkbun CLI (`@porkbunllc/cli`)](https://porkbun.com/cli)** — Node.js CLI with browser OAuth (`porkbun login`), natural-language command discovery, and full API v3 coverage.
+> - **[Official Porkbun MCP Server](https://porkbun.com/mcp)** — Hosted (`https://mcp.porkbun.com/mcp`, browser OAuth + scoped permissions) and local (`@porkbunllc/mcp-server`) MCP server for AI assistants.
+>
+> `steamer` is in **maintenance mode** (security/dependency updates and personal workflows; no plans to add an MCP server or chase full API v3 parity). Choose `steamer` if you prefer a **single static Go binary** (no Node.js runtime), an **interactive Bubble Tea TUI** (`steamer tui`, `list-tlds`), or **local-filesystem ops** like atomic SSL/ANS PEM sync (`ssl retrieve`, `ans certs --out-dir`).
+
 ## Capabilities
 
 - **DNS Record Management:** Create `A`, `AAAA`, `CNAME`, `NS` (subdomain delegation), and `TXT` records in one command, or delete records (`rm`) behind an interactive confirmation prompt (`--yes` for automation).
